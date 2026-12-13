@@ -26,6 +26,7 @@ declare module 'electron' {
 		isMinimized(): boolean;
 		show(): void;
 		hide(): void;
+		close(): void;
 		focus(): void;
 		restore(): void;
 		on(event: 'close', listener: (event: ElectronEvent) => void): this;
@@ -49,13 +50,16 @@ declare module 'electron' {
 	}
 
 	type SecondInstanceListener = (event: ElectronEvent, argv: string[], workingDirectory: string) => void;
+	type BrowserWindowCreatedListener = (event: ElectronEvent, window: BrowserWindow) => void;
 
 	interface App {
 		quit(): void;
 		getFileIcon(path: string, options?: { size?: 'small' | 'normal' | 'large' }): Promise<NativeImage>;
 		on(event: 'second-instance', listener: SecondInstanceListener): this;
+		on(event: 'browser-window-created', listener: BrowserWindowCreatedListener): this;
 		on(event: 'activate', listener: () => void): this;
 		removeListener(event: 'second-instance', listener: SecondInstanceListener): this;
+		removeListener(event: 'browser-window-created', listener: BrowserWindowCreatedListener): this;
 		removeListener(event: 'activate', listener: () => void): this;
 	}
 

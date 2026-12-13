@@ -14,6 +14,11 @@ const STATE_KEY = 'closeToTray';
 const HIDDEN_KEY = 'closeToTrayHidden';
 /** Lets the remaining vault windows take over the icon when its owner unloads the plugin. */
 const CHANNEL_NAME = 'close-to-tray';
+/** How long after a relaunch that restored tray windows the vault picker it opens is closed. */
+const STARTER_SUPPRESS_MS = 5000;
+
+/** Until this time, the next window Obsidian creates is its vault picker and gets closed. */
+let suppressStarterUntil = 0;
 
 /**
  * Main-process `Reflect`. Calling it through the remote module runs the operation in the
@@ -153,14 +158,18 @@ async function loadTrayIcon(): Promise<NativeImage | string> {
 	return icon;
 }
 
-/**
- * Whether a second launch of Obsidian is the user opening the app (no arguments, an
- * `obsidian://` link, or a file) rather than a CLI command. Mirrors how Obsidian's main
- * process interprets forwarded arguments.
- */
-function isUserLaunch(argv: readonly string[], workingDirectory: string): boolean {
+/** The arguments of a second launch, as Obsidian's main process reads them. */
+function launchArgs(argv: readonly string[]): string[] {
 	const args = argv.slice(1).filter((arg) => !arg.startsWith('--'));
 	if (basename(argv[0] ?? '').toLowerCase().includes('electron')) args.shift();
+	return args;
+}
+
+/**
+ * Whether a second launch of Obsidian is the user opening the app (no arguments, an
+ * `obsidian://` link, or a file) rather than a CLI command.
+ */
+function isUserLaunch(args: readonly string[], workingDirectory: string): boolean {
 	// Windows CLI invocations are tagged with the pipe they want the answer on.
 	const isCli = args[0]?.startsWith('session=') ?? false;
 	const target = args.at(-1);
@@ -169,8 +178,34 @@ function isUserLaunch(argv: readonly string[], workingDirectory: string): boolea
 }
 
 function onSecondInstance(_event: ElectronEvent, argv: string[], workingDirectory: string): void {
+	const args = launchArgs(argv);
 	// CLI commands must not bring windows forward: running headless is the point of this plugin.
-	if (isUserLaunch(argv, workingDirectory)) showAllWindows();
+	if (!isUserLaunch(args, workingDirectory)) return;
+	// A launch without arguments also reaches Obsidian over its CLI pipe, which opens the vault
+	// picker. When windows are in the tray, the launch is only meant to bring them back.
+	if (
+		args.length === 0 &&
+		remote.BrowserWindow.getAllWindows().some((win) => !win.isDestroyed() && mainReflect.get(win, HIDDEN_KEY) === true)
+	) {
+		suppressStarterUntil = Date.now() + STARTER_SUPPRESS_MS;
+	}
+	showAllWindows();
+}
+
+/**
+ * Closes the vault picker that a relaunch opens while windows are in the tray. Obsidian
+ * creates the picker hidden and shows it once its page loads; this event arrives well before
+ * that, so swapping out `show` closes the picker without it ever appearing or taking focus.
+ */
+function onBrowserWindowCreated(_event: ElectronEvent, win: BrowserWindow): void {
+	if (Date.now() > suppressStarterUntil) return;
+	suppressStarterUntil = 0;
+	const close = (): void => {
+		if (!win.isDestroyed()) win.close();
+	};
+	mainReflect.set(win, 'show', close);
+	// Obsidian already showed it, so the replacement will not be called.
+	if (win.isVisible()) close();
 }
 
 export class TrayHost {
@@ -195,6 +230,7 @@ export class TrayHost {
 			this.tray = this.createTray(icon);
 			mainReflect.set(state, 'tray', this.tray);
 			remote.app.on('second-instance', onSecondInstance);
+			remote.app.on('browser-window-created', onBrowserWindowCreated);
 			// macOS: clicking the dock icon.
 			remote.app.on('activate', showAllWindows);
 		} finally {
@@ -206,6 +242,7 @@ export class TrayHost {
 		this.disposed = true;
 		if (this.tray) {
 			remote.app.removeListener('second-instance', onSecondInstance);
+			remote.app.removeListener('browser-window-created', onBrowserWindowCreated);
 			remote.app.removeListener('activate', showAllWindows);
 			destroyTray(this.tray);
 			this.tray = null;

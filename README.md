@@ -10,7 +10,7 @@ Desktop only.
 - **Click the tray icon** to bring hidden windows back.
 - **Right-click the tray icon** for *Show Obsidian*, *Hide Obsidian*, and *Quit Obsidian*.
 - **Command palette**: *Hide this vault to the tray* and *Quit Obsidian*.
-- **Launching Obsidian again** (Start menu, shortcut, `obsidian://` link) brings hidden windows back. CLI commands do not.
+- **Launching Obsidian again** (Start menu, shortcut, `obsidian://` link) brings hidden windows back. CLI commands do not. If windows were in the tray, the launch only brings them back and skips the vault picker Obsidian normally opens; with all windows already visible, Obsidian opens the picker as usual.
 
 To exit Obsidian completely, use *Quit Obsidian*.
 
@@ -24,6 +24,7 @@ The plugin runs entirely inside Obsidian and makes no network requests. It uses 
 - A main-process `close` listener stops Obsidian from force-destroying the window 3 seconds after a cancelled close.
 - Vault windows always report themselves as visible: `document.hidden` is `false`, and `visibilitychange` events are stopped. Electron marks a page hidden when its window is hidden to the tray, minimized, or on Windows fully covered by other windows, and plugins treat that as the app being in the background. Self-hosted LiveSync, for example, pauses sync, or stops recovering from errors, until the window is visible again. Hidden pages still do not render, so `requestAnimationFrame` callbacks wait until the window is shown.
 - The tray icon is created in Obsidian's main process from Obsidian's own `icon.png` (on macOS, from the logomark in Obsidian's [brand kit](https://obsidian.md/brand)).
+- Launching Obsidian without arguments makes it open its vault picker. When that launch brings windows back from the tray, the plugin closes the picker before it is shown.
 
 Window-close handling relies on Obsidian internals (the `is-closing`/`is-quitting` IPC channels and the window-close timer). It was verified against Obsidian 1.14.4 on Windows. macOS and Linux use the same code paths but have not been tested.
 

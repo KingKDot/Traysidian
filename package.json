@@ -1,6 +1,6 @@
 {
 	"name": "close-to-tray",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"description": "Keep Obsidian running in the system tray when its window is closed.",
 	"main": "main.js",
 	"type": "module",

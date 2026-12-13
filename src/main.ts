@@ -2,14 +2,28 @@ import { Plugin } from 'obsidian';
 import { ipcRenderer, remote } from 'electron';
 import type { BrowserWindow, ElectronEvent } from 'electron';
 import { TrayHost, hideWindows, mainReflect } from './tray-host';
+import { keepVisible } from './visibility';
 
 export default class CloseToTrayPlugin extends Plugin {
 	private readonly win = remote.getCurrentWindow();
+	/** One per window of the vault, main window included. */
+	private readonly visibilityShims = new Map<Window, () => void>();
 
 	onload(): void {
 		const trayHost = new TrayHost(this.win.webContents.id);
 		this.register(() => trayHost.dispose());
 		void trayHost.claim();
+
+		this.shimVisibility(window);
+		this.app.workspace.onLayoutReady(() => {
+			for (const popout of this.popouts()) this.shimVisibility(popout);
+		});
+		this.registerEvent(this.app.workspace.on('window-open', (_, popout) => this.shimVisibility(popout)));
+		this.registerEvent(this.app.workspace.on('window-close', (_, popout) => this.unshimVisibility(popout)));
+		this.register(() => {
+			for (const remove of this.visibilityShims.values()) remove();
+			this.visibilityShims.clear();
+		});
 
 		// Capture phase so this runs before Obsidian's own `window.onbeforeunload` quit hook,
 		// which would otherwise start shutting the vault down.
@@ -51,25 +65,42 @@ export default class CloseToTrayPlugin extends Plugin {
 		if (ipcRenderer.sendSync('is-quitting') !== true) event.preventDefault();
 	};
 
-	/** The vault's pop-out windows, then its main window. */
+	/** The vault's pop-out windows and its main window. */
 	private hideVaultWindows(): void {
+		const windows: BrowserWindow[] = [];
+		for (const popout of this.popouts()) {
+			const electronWindow = this.browserWindowOf(popout);
+			if (electronWindow) windows.push(electronWindow);
+		}
+		windows.push(this.win);
+		hideWindows(windows);
+	}
+
+	private popouts(): Set<Window> {
 		const popouts = new Set<Window>();
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			const win = leaf.getContainer().win;
 			if (win !== window) popouts.add(win);
 		});
-		const windows: BrowserWindow[] = [];
-		for (const popout of popouts) {
-			// Obsidian attaches the matching BrowserWindow to each pop-out's global object. That
-			// proxy belongs to another remote-module realm, so passing it back to the main process
-			// would send a copy; look the window up again through this realm's remote module.
-			const id = (popout as Window & { electronWindow?: { id: number } }).electronWindow?.id;
-			const electronWindow = id === undefined ? null : remote.BrowserWindow.fromId(id);
-			if (electronWindow) windows.push(electronWindow);
-		}
-		// Main window last: hiding it also hides pop-outs it owns, and a pop-out that is
-		// already hidden would not be marked for restoring.
-		windows.push(this.win);
-		hideWindows(windows);
+		return popouts;
+	}
+
+	/** The main-process window showing `win`, the vault's main window or one of its pop-outs. */
+	private browserWindowOf(win: Window): BrowserWindow | null {
+		if (win === window) return this.win;
+		// Obsidian attaches the matching BrowserWindow to each pop-out's global object. That
+		// proxy belongs to another remote-module realm, so passing it back to the main process
+		// would send a copy; look the window up again through this realm's remote module.
+		const id = (win as Window & { electronWindow?: { id: number } }).electronWindow?.id;
+		return id === undefined ? null : remote.BrowserWindow.fromId(id);
+	}
+
+	private shimVisibility(win: Window): void {
+		if (!this.visibilityShims.has(win)) this.visibilityShims.set(win, keepVisible(win));
+	}
+
+	private unshimVisibility(win: Window): void {
+		this.visibilityShims.get(win)?.();
+		this.visibilityShims.delete(win);
 	}
 }

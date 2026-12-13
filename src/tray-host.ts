@@ -22,8 +22,9 @@ const CHANNEL_NAME = 'close-to-tray';
 export const mainReflect = remote.getGlobal('Reflect');
 
 export function hideWindows(windows: readonly BrowserWindow[]): void {
-	for (const win of windows) {
-		if (win.isDestroyed() || !win.isVisible()) continue;
+	// On Windows, Electron reports minimized windows as not visible.
+	const shown = windows.filter((win) => !win.isDestroyed() && (win.isVisible() || win.isMinimized()));
+	for (const win of shown) {
 		mainReflect.set(win, HIDDEN_KEY, true);
 		win.hide();
 	}
@@ -37,7 +38,7 @@ function showAllWindows(): void {
 			win.show();
 		}
 		// Never focus a window we did not show: Obsidian keeps some helper windows hidden.
-		if (!win.isVisible()) continue;
+		if (!win.isVisible() && !win.isMinimized()) continue;
 		if (win.isMinimized()) win.restore();
 		win.focus();
 	}

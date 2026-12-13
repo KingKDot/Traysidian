@@ -22,6 +22,7 @@ The plugin runs entirely inside Obsidian and makes no network requests. It uses 
 
 - A capturing `beforeunload` listener cancels the window close and hides the window instead. Reloads are left alone. Quitting the app is left alone too, so Obsidian's own shutdown and save logic still runs.
 - A main-process `close` listener stops Obsidian from force-destroying the window 3 seconds after a cancelled close.
+- Vault windows always report themselves as visible: `document.hidden` is `false`, and `visibilitychange` events are stopped. Electron marks a page hidden when its window is hidden to the tray, minimized, or on Windows fully covered by other windows, and plugins treat that as the app being in the background. Self-hosted LiveSync, for example, pauses sync, or stops recovering from errors, until the window is visible again. Hidden pages still do not render, so `requestAnimationFrame` callbacks wait until the window is shown.
 - The tray icon is created in Obsidian's main process from Obsidian's own `icon.png` (on macOS, from the logomark in Obsidian's [brand kit](https://obsidian.md/brand)).
 
 Window-close handling relies on Obsidian internals (the `is-closing`/`is-quitting` IPC channels and the window-close timer). It was verified against Obsidian 1.14.4 on Windows. macOS and Linux use the same code paths but have not been tested.
